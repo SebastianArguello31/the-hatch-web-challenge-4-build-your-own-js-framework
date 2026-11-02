@@ -70,7 +70,6 @@ examples/basic-example/main.jsx     Componentes y ejemplo FLUX
 examples/basic-example/tests/       Pruebas en navegador
 docs/getting-started.md             Guía de integración
 docs/technical-reference.md         API, arquitectura y límites
-DESARROLLO_COMPLETO.md              Registro educativo del challenge
 vite.config.js                      Transformación JSX y compilación
 ```
 
