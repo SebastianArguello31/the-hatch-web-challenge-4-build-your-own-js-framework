@@ -1,136 +1,162 @@
 # Referencia técnica
 
-El módulo público es `src/mini-framework.js`.
+## Arquitectura
 
-```javascript
-import { createElement, render, createStore } from "./mini-framework.js";
-```
+El framework contiene tres funciones públicas:
 
-Ajusta la ruta según la ubicación del módulo consumidor.
+- createElement: describe la interfaz.
+- render: sincroniza esa descripción con el DOM.
+- createStore: administra el estado y sus suscripciones.
+
+No depende de otros frameworks.
+Vite transforma JSX y sirve o compila el ejemplo.
+
+## Elementos virtuales
+
+Un elemento virtual contiene:
+
+- type: nombre de la etiqueta HTML.
+- props: atributos, propiedades y eventos.
+- children: array de textos y elementos virtuales.
+
+Los arrays de hijos se aplanan.
+Los números se convierten en strings.
+Los hijos null, undefined y booleanos se descartan.
 
 ## createElement(type, props, ...children)
 
-Construye y devuelve un elemento virtual. Se ejecuta al describir la vista, 
-tanto con llamadas directas como con llamadas generadas a partir de JSX.
+Si type es una etiqueta, devuelve un elemento virtual.
 
-- `type` puede ser una etiqueta HTML o una función de componente.
-- `props` contiene propiedades como `className`, `checked` u `onClick`.Puede ser `null`.
- - `children` puede incluir elementos virtuales, strings, números y arrays.
-  Los arrays se aplanan, los números se convierten a texto y se omiten
-  `null`, `undefined` y los booleanos. Se conservan `0` y el texto vacío.
+Si type es una función, la ejecuta pasando las propiedades y children.
+La función debe devolver un elemento virtual.
 
-```javascript
-createElement("p", { className: "count" }, "Total: ", 0);
-```
+Los componentes se ejecutan de nuevo cuando se construye la siguiente
+vista. No mantienen estado local ni tienen ciclo de vida.
 
-Resultado:
+## render(node, container)
 
-```javascript
-{
-  type: "p",
-  props: { className: "count" },
-  children: ["Total: ", "0"]
-}
-```
+Recibe un elemento virtual y un contenedor del DOM.
 
-Si `type` es una función, el framework la ejecuta con sus propiedades y un array `children`. El componente debe devolver un elemento virtual con una sola raíz. Una `key` pasada al componente se traslada a su raíz para que el padre pueda reconocerla al comparar hermanos.
+La primera llamada reemplaza el contenido del contenedor.
+Las siguientes comparan el árbol anterior y el nuevo mediante patch.
 
-## render(virtualNode, container)
+Un WeakMap asocia cada contenedor con su último árbol virtual.
+Esto permite utilizar varios contenedores independientes.
 
-Monta o actualiza un árbol en un elemento del DOM. Su valor de retorno es `undefined`.
+## Comparación de árboles
 
-En el primer montaje exige un contenedor vacío, crea nodos reales e inserta la raíz. El framework guarda el árbol virtual en un `WeakMap`
-asociado al contenedor.
+patch utiliza estas reglas:
 
-En las llamadas siguientes compara el árbol nuevo con el anterior:
+1. Si no existe un nodo anterior, agrega el nuevo.
+2. Si no existe un nodo siguiente, elimina el anterior.
+3. Si cambia entre texto y elemento, o cambia la etiqueta, lo reemplaza.
+4. Si ambos son textos, actualiza su contenido cuando cambia.
+5. Si mantienen la etiqueta, compara sus hijos y propiedades.
 
-1. Para dos textos, modifica el valor del nodo si cambió el contenido.
-2. Si cambia el tipo de nodo o su clave, reemplaza el nodo correspondiente.
-3. Si conserva la etiqueta y la clave, actualiza sus hijos y propiedades.
-4. Inserta los hijos nuevos y elimina los que desaparecieron.
-5. Guarda el árbol nuevo para la siguiente llamada.
+Los hijos se comparan por posición. Se copia childNodes antes de
+modificar el DOM para conservar las referencias a los nodos originales.
 
-Cada llamada recibe una nueva descripción. Trata los árboles ya renderizados como inmutables y deja que el framework gestione los descendientes del contenedor.
+La comparación recorre los árboles. La optimización consiste en evitar
+recrear los nodos compatibles y en reducir escrituras innecesarias.
 
-### Propiedades y eventos
+No implementa reconciliación por claves. La propiedad key se ignora.
+Al reordenar listas, la identidad de cada elemento no está garantizada.
 
-`className` y `htmlFor` corresponden a los atributos HTML `class` y `for`.
-Se asignan directamente propiedades de formularios como `value`, `checked` y `disabled`. Utiliza booleanos reales para `checked` y `disabled`.
+## Propiedades
 
-Los manejadores se pasan como funciones, por ejemplo `onClick={increment}`.
-Al cambiar una referencia de función, se elimina el manejador anterior y se registra el nuevo. Al quitar la propiedad, se elimina el manejador.
+Los atributos ordinarios se actualizan cuando cambia su valor.
+null y undefined eliminan un atributo.
 
-Si la vista declara `value`, ese valor se sincroniza al renderizar. Si un campo conserva su nodo y la vista nunca declara `value`, el navegador
-conserva el texto que escribió el usuario.
+className se convierte en class.
+htmlFor se convierte en for.
 
-### Listas y claves
+value se asigna como propiedad del DOM, evitando escribir el mismo valor.
+checked, disabled, selected, multiple, required y readOnly se asignan
+como propiedades booleanas.
 
-Los hijos sin clave se comparan por posición. Para tareas que se pueden eliminar o reordenar, usa identificadores estables:
+Las propiedades se aplican después de los hijos para que los select
+tengan sus opciones antes de asignar value.
 
-```jsx
-<ul>
-  {tasks.map((task) => (
-    <li key={task.id}>{task.title}</li>
-  ))}
-</ul>
-```
+## Eventos
 
-Las claves pueden ser strings o números finitos y deben ser únicas entre hermanos. En este framework, un padre admite todos sus hijos con clave o todos sin clave. Coloca el título de una lista fuera del `<ul>` y usa como hijos del `<ul>` las filas con clave. `key` es información del framework y se omite al escribir atributos HTML.
+Las propiedades que comienzan con on se interpretan como eventos.
+Por ejemplo, onClick se convierte en click.
+
+Sus valores deben ser funciones o null/undefined.
+Si cambia el manejador, se retira el anterior y se registra el nuevo.
+Si desaparece la propiedad, se elimina el manejador.
 
 ## createStore(reducer, initialState)
 
-Crea un store con un estado inicial explícito. Devuelve un objeto con `getState`, `dispatch` y `subscribe`.
+Crea un store independiente y devuelve getState, dispatch y subscribe.
 
-El reducer recibe `(state, action)` y devuelve el siguiente estado.
-Para acciones desconocidas devuelve el mismo `state`. Cuando modifica datos, crea un objeto o array nuevo. 
-El store considera inválido queel reducer devuelva `undefined` o despache otra acción mientras se ejecuta.
- 
 ### getState()
 
-Devuelve la referencia al estado actual. Los consumidores pueden leerla.
-Para cambiar el estado, despacha una acción.
+Devuelve el estado actual.
+
+No crea una copia. Quien utiliza el framework debe tratar ese estado
+como inmutable.
 
 ### dispatch(action)
 
-Recibe un objeto con un `type` de texto no vacío. La aplicación decide qué datos adicionales necesita cada acción.
+Ejecuta reducer(state, action) de forma síncrona.
 
-```javascript
-store.dispatch({ type: "task/remove", payload: 2 });
-```
+Si el resultado cambia según Object.is, guarda el nuevo estado y avisa
+a los suscriptores. Devuelve la acción recibida.
 
-Ejecuta el reducer de forma síncrona. Si `Object.is` considera iguales el estado anterior y el resultado, conserva el estado y omite la
-notificación. Si cambió, guarda el nuevo estado y llama a los suscriptores. Una llamada completada devuelve la acción recibida.
+Las acciones de los ejemplos son objetos con un campo type.
+El reducer debe devolver un estado válido, ser puro y no llamar
+a dispatch.
 
 ### subscribe(listener)
 
-Registra una función que se ejecuta sin argumentos después de un cambio.
-La función puede consultar `getState()`. Devuelve otra función que cancela la suscripción.
+Registra una función en un Set y devuelve una función para retirarla.
 
-```javascript
-const unsubscribe = store.subscribe(updateView);
-updateView();  // Montaje inicial.
+Las notificaciones recorren una copia del Set para que los cambios
+de suscripción no alteren la notificación actual.
 
-// Cuando la vista deje de observar el store:
-unsubscribe();
-```
+## FLUX y renderizado automático
 
-La suscripción empieza con el siguiente cambio. El montaje inicial se solicita explícitamente.
+El flujo es:
 
-## Ciclo FLUX
+Vista → acción → dispatch → reducer → estado → suscripción → render.
 
-En el ejemplo, un clic provoca la acción `counter/increment`. `dispatch` la entrega al reducer. El store conserva el resultado y avisa a la vista. La vista lee el estado, ejecuta los componentes y entrega a `render` el nuevo árbol virtual. El renderizador conserva el botón y actualiza su texto.
+La aplicación conecta una vez la vista mediante subscribe.
+Después, cada cambio de estado provoca su actualización.
 
-El store y el DOM se conectan en la suscripción. Esa separación permite probar el reducer y el store incluso sin un navegador.
+El primer renderizado se solicita explícitamente.
+Las actualizaciones son síncronas y no se agrupan.
 
-## Límites de esta versión
+## Decisiones y evolución
 
-- Los componentes son funciones síncronas que devuelven una raíz.
-- El JSX admite etiquetas y componentes. Los fragmentos `<>...</>` quedanfuera del alcance.
- - Se trabaja con HTML y CSS. Los estilos como objetos y SVG requierensoporte adicional.
- - El algoritmo con claves conserva la identidad de cada elemento. Lacantidad mínima posible de movimientos del DOM queda fuera del alcance.
- - El estado se mantiene en memoria. La persistencia es responsabilidad dela aplicación consumidora.
- 
+La primera versión utilizaba replaceChildren en cada render.
+Era sencilla, pero recreaba todos los elementos y perdía el foco.
+
+La versión actual conserva nodos compatibles mediante comparación
+de árboles. Mantiene la comparación por posición para limitar
+la complejidad.
+
+Se usa un archivo único para facilitar su incorporación en otros
+proyectos. La configuración de JSX pertenece a la herramienta
+de construcción del proyecto consumidor.
+
+## Límites
+
+- Solo DOM del navegador y etiquetas HTML.
+- Sin fragmentos JSX ni componentes que devuelvan arrays.
+- Sin reconciliación por claves.
+- Sin hooks ni ciclo de vida.
+- Sin estilos como objetos.
+- Sin renderizado en servidor ni hidratación.
+- Sin persistencia ni middleware de estado.
+- Sin aislamiento de errores en suscriptores.
+- Se esperan entradas válidas; no hay validación exhaustiva de API.
+
 ## Verificación
 
-Con el servidor de desarrollo activo, abre `/tests/`. La suite comprueba componentes, texto, propiedades, eventos, formularios, listas y el flujo
-desde un clic hasta la actualización de la vista.
+La suite del ejemplo comprueba componentes JSX, listas, condiciones,
+actualización de texto, inserción y eliminación de hijos, propiedades,
+eventos, conservación de foco y funcionamiento del store.
+
+No constituye una prueba de rendimiento ni garantiza todos los casos
+posibles del DOM.

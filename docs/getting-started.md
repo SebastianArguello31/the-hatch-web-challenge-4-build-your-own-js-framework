@@ -1,137 +1,124 @@
-# Incorporar el framework a otra aplicación
+# Cómo usar el framework
 
-Al terminar tendrás un contador que aumenta al pulsar un botón.
-Necesitas un navegador y un servidor HTTP local para servir los módulos ES.
+## 1. Incorporar el archivo
 
-## 1. Preparar los archivos
+Copia src/mini-framework.js a tu proyecto.
 
-Copia `src/mini-framework.js` desde el repositorio del framework.
-Organiza la aplicación de esta manera:
+El framework no necesita dependencias de ejecución, pero utiliza el DOM: debe ejecutarse en un navegador.
 
-```text
-mi-contador/
-├── index.html
-├── main.js
-└── mini-framework.js
-```
+Los ejemplos siguientes suponen que mini-framework.js está junto al módulo que lo importa.
 
-Cuando integres el archivo en un proyecto que vayas a entregar, anota
-en su README el repositorio de origen y la revisión que copiaste.
+## 2. Crear un contenedor
 
-## 2. Crear la entrada HTML
-
-Contenido de `index.html`:
+Agrega al HTML:
 
 ```html
-<!doctype html>
-<html lang="es">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Mi contador</title>
-  </head>
-  <body>
-    <main>
-      <h1>Mi contador</h1>
-      <div id="app"></div>
-    </main>
-
-    <script type="module" src="./main.js"></script>
-  </body>
-</html>
+<div id="app"></div>
 ```
 
-Mantén vacío el interior de `#app` antes de la primera llamada a `render`.
-Incluso los espacios o saltos de línea dentro del contenedor pueden crear un nodo de texto.
+Carga tu archivo JavaScript con un script de tipo module.
 
-## 3. Conectar el botón con el estado
-
-Contenido de `main.js`:
+## 3. Renderizar con JavaScript
 
 ```javascript
-import { createElement, createStore, render } from "./mini-framework.js";
+import { createElement, render } from "./mini-framework.js";
 
-function reducer(state, action) {
-  if (action.type === "counter/increment") {
-    return { count: state.count + 1 };
-  }
+const titulo = createElement("h1", null, "Hola mundo");
 
-  return state;
-}
-
-const store = createStore(reducer, { count: 0 });
-const container = document.getElementById("app");
-
-function increment() {
-  store.dispatch({ type: "counter/increment" });
-}
-
-function Counter({ count }) {
-  return createElement(
-    "button",
-    { type: "button", onClick: increment },
-    "Clics: ",
-    count
-  );
-}
-
-function updateView() {
-  const view = createElement(Counter, { count: store.getState().count });
-  render(view, container);
-}
-
-store.subscribe(updateView);
-updateView();
+render(titulo, document.getElementById("app"));
 ```
 
-`updateView()` realiza el montaje inicial. A partir de ahí, cada clic despacha una acción. 
-El reducer devuelve el nuevo estado, el storenotifica a `updateView` y `render` actualiza el texto del botón.
- 
-## 4. Ejecutar y comprobar
+## 4. Utilizar JSX
 
-Desde la carpeta `mi-contador`, si tienes Python instalado en Windows:
+JSX necesita una transformación durante el desarrollo y la compilación.
+Configura tu herramienta para usar createElement como fábrica de JSX.
 
-```powershell
-py -m http.server 8000 --bind 127.0.0.1
-```
+Este repositorio incluye esa configuración en vite.config.js.
+Si la adaptas a otro proyecto, ajusta también root y build.outDir.
 
-Abre `http://127.0.0.1:8000/`. El botón debe empezar en `Clics: 0` y
-mostrar `Clics: 3` después de tres clics. Detén el servidor con `Ctrl+C`.
-
-## 5. Escribir el componente con JSX
-
-En el ejemplo del repositorio, Vite transforma JSX a llamadas a `createElement`. Con esa configuración, el mismo componente se escribe así:
+Cada archivo JSX debe importar createElement:
 
 ```jsx
-function Counter({ count }) {
-  return (
-    <button type="button" onClick={increment}>
-      Clics: {count}
-    </button>
-  );
+import { createElement, render } from "./mini-framework.js";
+
+function Saludo({ nombre }) {
+    return <h1>Hola, {nombre}</h1>;
 }
+
+render(
+    <Saludo nombre="Sebastián" />,
+    document.getElementById("app")
+);
 ```
 
-Para utilizar JSX en la aplicación consumidora, usa una entrada `.jsx`, actualiza la ruta del script en el HTML e importa `createElement` en cada módulo que contenga JSX. Para Vite 8, la configuración de la transformación es la siguiente:
+Los componentes deben devolver un único elemento virtual.
+Para agrupar elementos, utiliza una etiqueta contenedora.
 
-```javascript
-import { defineConfig } from "vite";
+## 5. Conectar el estado
 
-export default defineConfig({
-  oxc: {
-    jsx: {
-      runtime: "classic",
-      pragma: "createElement"
+```jsx
+import {
+    createElement,
+    createStore,
+    render
+} from "./mini-framework.js";
+
+function reducer(state, action) {
+    if (action.type === "sumar") {
+        return state + 1;
     }
-  }
-});
+
+    return state;
+}
+
+const store = createStore(reducer, 0);
+
+function App() {
+    return (
+        <button onClick={() => store.dispatch({ type: "sumar" })}>
+            Contador: {store.getState()}
+        </button>
+    );
+}
+
+const container = document.getElementById("app");
+
+function actualizar() {
+    render(<App />, container);
+}
+
+const unsubscribe = store.subscribe(actualizar);
+actualizar();
 ```
 
-Aquí `index.html` está en la raíz de la aplicación consumidora. El valor `root: "examples/basic-example"` del repositorio del framework corresponde a la ubicación de su ejemplo.
+subscribe registra las actualizaciones posteriores.
+La primera vista se muestra llamando a actualizar.
 
-## Problemas frecuentes
+Cuando dejes de utilizar esa suscripción, ejecuta unsubscribe().
 
-- **El navegador muestra un error al importar el módulo.** Abre la páginadesde el servidor HTTP y comprueba que la ruta de importación parte delarchivo que contiene el `import`.
- - **`render` rechaza el contenedor.** Comprueba que el identificador coincidecon el HTML y que el contenedor del primer montaje está vacío.
- - **`createElement is not defined` al utilizar JSX.** Importa `createElement`en el módulo `.jsx` que aparece en el error.
- - **El estado cambia en el depurador pero la pantalla sigue igual.** Comprueba la suscripción de la vista y que el reducer devuelve un objeto nuevo cuando cambia el estado.
+## 6. Formularios y eventos
+
+Los eventos reciben funciones: onClick, onInput, onChange y onSubmit.
+
+Para evitar el envío tradicional de un formulario, llama a event.preventDefault() desde su manejador.
+
+Utiliza value para controlar el contenido de un campo y checked para controlar una casilla. Los booleanos deben ser valores JavaScript, por ejemplo disabled={false}.
+
+## 7. Reglas de uso
+
+- No modifiques el estado directamente; utiliza dispatch.
+- Devuelve un nuevo objeto o array cuando cambien los datos.
+- No modifiques objetos virtuales después de renderizarlos.
+- No alteres externamente los nodos controlados por el framework.
+- Usa className o class para clases y htmlFor para etiquetas.
+- Usa texto para style; no se admiten objetos de estilos.
+
+## 8. Comprobar el repositorio
+
+Ejecuta npm run dev y prueba el contador.
+
+Escribe en el campo de nota y cambia el contador:
+su contenido debe conservarse.
+
+Abre /tests/ para ejecutar las pruebas.
+Ejecuta npm run build y npm run preview para comprobar la compilación.
