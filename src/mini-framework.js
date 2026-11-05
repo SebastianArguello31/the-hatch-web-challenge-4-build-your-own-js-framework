@@ -1,72 +1,110 @@
+// Guarda el último árbol renderizado en cada contenedor.
+const roots = new WeakMap();
+
 const booleanProperties = new Set(["checked", "disabled", "selected", "multiple", "required", "readOnly"]);
 
-// Prepara listas y contenido condicional.
-function normalizeChildren(children) {
-    return children.flat(Infinity).filter((child) => {
+// Crea un elemento virtual o ejecuta un componente.
+export function createElement(type, props, ...children) {
+    children = children.flat(Infinity).filter((child) => {
         return (
             child !== null &&
             child !== undefined &&
             typeof child !== "boolean"
         );
     });
-}
 
-// Crea un elemento virtual o ejecuta un componente.
-export function createElement(type, props, ...children) {
-    const normalizedChildren = normalizeChildren(children);
+    // Todos los textos se representan como strings.
+    children = children.map((child) => {
+        return typeof child === "number" ? String(child) : child;
+    });
 
     if (typeof type === "function") {
-        return type({
-            ...props,
-            children: normalizedChildren
-        });
+        return type({ ...props, children });
     }
 
     return {
         type,
         props: props ?? {},
-        children: normalizedChildren
+        children
     };
 }
 
-// Aplica una propiedad al elemento real.
-function setProperty(element, name, value) {
-    if (name === "key" || value === null || value === undefined) {
-        return;
-    }
+function attributeName(name) {
+    if (name === "className") return "class";
+    if (name === "htmlFor") return "for";
+
+    return name;
+}
+
+// Agrega, actualiza o elimina una propiedad.
+function updateProperty(element, name, previous, next) {
+    // Esta versión no implementa reconciliación por claves.
+    if (name === "key") return;
 
     if (name.startsWith("on")) {
+        if (previous === next) return;
+
         const event = name.slice(2).toLowerCase();
 
-        element.addEventListener(event, value);
+        if (previous != null) {
+            element.removeEventListener(event, previous);
+        }
+
+        if (next != null) {
+            element.addEventListener(event, next);
+        }
+
         return;
     }
 
     if (name === "value") {
-        element.value = String(value);
+        const value = String(next ?? "");
+
+        // Evita mover el cursor por una asignación innecesaria.
+        if (element.value !== value) {
+            element.value = value;
+        }
+
         return;
     }
 
     if (booleanProperties.has(name)) {
-        element[name] = Boolean(value);
+        const value = Boolean(next);
+
+        if (element[name] !== value) {
+            element[name] = value;
+        }
+
         return;
     }
 
-    if (name === "className") {
-        name = "class";
-    }
+    if (previous === next) return;
 
-    if (name === "htmlFor") {
-        name = "for";
-    }
+    const attribute = attributeName(name);
 
-    element.setAttribute(name, String(value));
+    if (next === null || next === undefined) {
+        element.removeAttribute(attribute);
+    } else {
+        element.setAttribute(attribute, String(next));
+    }
 }
 
-// Convierte un elemento virtual en un nodo real del DOM.
+// Recorre también las propiedades eliminadas.
+function updateProperties(element, previous, next) {
+    const names = new Set([
+        ...Object.keys(previous),
+        ...Object.keys(next)
+    ]);
+
+    for (const name of names) {
+        updateProperty(element, name, previous[name], next[name]);
+    }
+}
+
+// Construye un nodo real y sus hijos.
 function createDomNode(node) {
-    if (typeof node === "string" || typeof node === "number") {
-        return document.createTextNode(String(node));
+    if (typeof node === "string") {
+        return document.createTextNode(node);
     }
 
     const element = document.createElement(node.type);
@@ -75,22 +113,82 @@ function createDomNode(node) {
         element.appendChild(createDomNode(child));
     }
 
-    // Los hijos deben existir antes de asignar el value de un select.
-    for (const name in node.props) {
-        setProperty(element, name, node.props[name]);
-    }
+    // Un select necesita sus opciones antes de recibir value.
+    updateProperties(element, {}, node.props);
 
     return element;
 }
 
-// Muestra el elemento dentro del contenedor.
-export function render(node, container) {
-    const element = createDomNode(node);
+// Compara dos nodos virtuales y actualiza el nodo real.
+function patch(parent, domNode, previous, next) {
+    if (previous === undefined) {
+        parent.appendChild(createDomNode(next));
+        return;
+    }
 
-    container.replaceChildren(element);
+    if (next === undefined) {
+        parent.removeChild(domNode);
+        return;
+    }
+
+    // Si cambia entre texto y elemento, o cambia la etiqueta,
+    // reemplazamos solamente este nodo.
+    if (
+        typeof previous !== typeof next ||
+        (
+            typeof next !== "string" &&
+            previous.type !== next.type
+        )
+    ) {
+        parent.replaceChild(createDomNode(next), domNode);
+        return;
+    }
+
+    if (typeof next === "string") {
+        if (previous !== next) {
+            domNode.nodeValue = next;
+        }
+
+        return;
+    }
+
+    // La copia conserva las referencias aunque el DOM cambie.
+    const domChildren = Array.from(domNode.childNodes);
+
+    const length = Math.max(
+        previous.children.length,
+        next.children.length
+    );
+
+    for (let index = 0; index < length; index++) {
+        patch(
+            domNode,
+            domChildren[index],
+            previous.children[index],
+            next.children[index]
+        );
+    }
+
+    updateProperties(domNode, previous.props, next.props);
 }
 
-// Guarda el estado y permite escuchar sus cambios.
+// Monta la vista o actualiza la que ya existe.
+export function render(node, container) {
+    if (!roots.has(container)) {
+        container.replaceChildren(createDomNode(node));
+    } else {
+        patch(
+            container,
+            container.firstChild,
+            roots.get(container),
+            node
+        );
+    }
+
+    roots.set(container, node);
+}
+
+// Implementa el flujo acción → reducer → estado → vista.
 export function createStore(reducer, initialState) {
     let state = initialState;
     const listeners = new Set();
@@ -102,15 +200,15 @@ export function createStore(reducer, initialState) {
     function dispatch(action) {
         const nextState = reducer(state, action);
 
-        if (Object.is(state, nextState)) {
-            return;
+        if (!Object.is(state, nextState)) {
+            state = nextState;
+
+            for (const listener of [...listeners]) {
+                listener();
+            }
         }
 
-        state = nextState;
-
-        for (const listener of [...listeners]) {
-            listener();
-        }
+        return action;
     }
 
     function subscribe(listener) {
