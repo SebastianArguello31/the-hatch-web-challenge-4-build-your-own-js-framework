@@ -1,5 +1,9 @@
-// Crea un objeto que describe un elemento HTML.
+// Crea un elemento virtual o ejecuta un componente.
 export function createElement(type, props, ...children) {
+    if (typeof type === "function") {
+        return type({ ...props, children });
+    }
+
     return {
         type,
         props: props ?? {},
