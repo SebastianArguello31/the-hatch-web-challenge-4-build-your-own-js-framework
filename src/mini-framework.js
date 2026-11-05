@@ -1,4 +1,6 @@
-// Prepara los hijos para que el renderizador pueda recorrerlos.
+const booleanProperties = new Set(["checked", "disabled", "selected", "multiple", "required", "readOnly"]);
+
+// Prepara listas y contenido condicional.
 function normalizeChildren(children) {
     return children.flat(Infinity).filter((child) => {
         return (
@@ -27,6 +29,40 @@ export function createElement(type, props, ...children) {
     };
 }
 
+// Aplica una propiedad al elemento real.
+function setProperty(element, name, value) {
+    if (name === "key" || value === null || value === undefined) {
+        return;
+    }
+
+    if (name.startsWith("on")) {
+        const event = name.slice(2).toLowerCase();
+
+        element.addEventListener(event, value);
+        return;
+    }
+
+    if (name === "value") {
+        element.value = String(value);
+        return;
+    }
+
+    if (booleanProperties.has(name)) {
+        element[name] = Boolean(value);
+        return;
+    }
+
+    if (name === "className") {
+        name = "class";
+    }
+
+    if (name === "htmlFor") {
+        name = "for";
+    }
+
+    element.setAttribute(name, String(value));
+}
+
 // Convierte un elemento virtual en un nodo real del DOM.
 function createDomNode(node) {
     if (typeof node === "string" || typeof node === "number") {
@@ -35,20 +71,13 @@ function createDomNode(node) {
 
     const element = document.createElement(node.type);
 
-    for (const name in node.props) {
-        const value = node.props[name];
-
-        if (name.startsWith("on")) {
-            const event = name.slice(2).toLowerCase();
-
-            element.addEventListener(event, value);
-        } else {
-            element.setAttribute(name, value);
-        }
-    }
-
     for (const child of node.children) {
         element.appendChild(createDomNode(child));
+    }
+
+    // Los hijos deben existir antes de asignar el value de un select.
+    for (const name in node.props) {
+        setProperty(element, name, node.props[name]);
     }
 
     return element;
