@@ -1,13 +1,29 @@
+// Prepara los hijos para que el renderizador pueda recorrerlos.
+function normalizeChildren(children) {
+    return children.flat(Infinity).filter((child) => {
+        return (
+            child !== null &&
+            child !== undefined &&
+            typeof child !== "boolean"
+        );
+    });
+}
+
 // Crea un elemento virtual o ejecuta un componente.
 export function createElement(type, props, ...children) {
+    const normalizedChildren = normalizeChildren(children);
+
     if (typeof type === "function") {
-        return type({ ...props, children });
+        return type({
+            ...props,
+            children: normalizedChildren
+        });
     }
 
     return {
         type,
         props: props ?? {},
-        children
+        children: normalizedChildren
     };
 }
 
