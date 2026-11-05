@@ -44,3 +44,41 @@ export function render(node, container) {
 
     container.replaceChildren(element);
 }
+
+// Guarda el estado y permite escuchar sus cambios.
+export function createStore(reducer, initialState) {
+    let state = initialState;
+    const listeners = new Set();
+
+    function getState() {
+        return state;
+    }
+
+    function dispatch(action) {
+        const nextState = reducer(state, action);
+
+        if (Object.is(state, nextState)) {
+            return;
+        }
+
+        state = nextState;
+
+        for (const listener of [...listeners]) {
+            listener();
+        }
+    }
+
+    function subscribe(listener) {
+        listeners.add(listener);
+
+        return function unsubscribe() {
+            listeners.delete(listener);
+        };
+    }
+
+    return {
+        getState,
+        dispatch,
+        subscribe
+    };
+}
