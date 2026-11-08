@@ -1,7 +1,8 @@
 # Mini JavaScript Framework
 
 Framework educativo escrito con JavaScript y la API del DOM.
-Su implementación está en un único archivo: src/mini-framework.js.
+Su implementación está en un único archivo: [src/mini-framework.js](src/mini-framework.js).
+El código contiene comentarios para seguir el renderizado y el flujo de estado.
 
 ## Funcionalidades
 
@@ -21,6 +22,8 @@ Desde la raíz del repositorio:
     npm install
     npm run dev
 
+Si ya tienes el `package-lock.json` del repositorio, utiliza `npm ci` en lugar de `npm install` para reproducir sus versiones.
+
 Abre la dirección indicada por Vite.
 
 El contador demuestra la integración del framework.
@@ -38,6 +41,25 @@ La compilación del ejemplo se genera en dist.
 Con npm run dev activo, abre /tests/.
 
 La suite contiene siete pruebas de componentes, renderizado, propiedades, eventos, conservación del foco y estado.
+El resultado esperado es **7/7**. Abrir la página ejecuta las pruebas; compilar el ejemplo no las ejecuta. No hay un script `npm test` en este repositorio.
+
+## Estructura y recorrido del código
+
+| Archivo | Responsabilidad |
+| --- | --- |
+| `src/mini-framework.js` | Elementos virtuales, actualización del DOM y store. |
+| `examples/basic-example/main.jsx` | Contador con componentes, acciones y suscripción. |
+| `examples/basic-example/index.html` | Contenedor y entrada del ejemplo. |
+| `examples/basic-example/tests/` | Pruebas en el navegador durante desarrollo. |
+| `vite.config.js` | Transformación de JSX, raíz del ejemplo y salida a `dist`. |
+
+Empieza por `main.jsx`: un clic despacha una acción, el reducer calcula el estado y la suscripción llama a `render`. Después sigue `createElement`, `render` y `patch` en el framework.
+
+## Uso desde otro repositorio
+
+Copia `src/mini-framework.js` al proyecto consumidor e importa sus funciones desde esa copia. No se instala ni se actualiza automáticamente desde npm.
+
+La aplicación de tareas utiliza `src/framework/mini-framework.js`. Tras actualizar el original, copia nuevamente el archivo y verifica la aplicación. Su persistencia en `localStorage` pertenece a la aplicación, no al framework.
 
 ## Documentación
 

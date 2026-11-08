@@ -127,6 +127,18 @@ Después, cada cambio de estado provoca su actualización.
 El primer renderizado se solicita explícitamente.
 Las actualizaciones son síncronas y no se agrupan.
 
+## Referencias de estado y efectos secundarios
+
+`Object.is` compara la referencia de objetos y arrays, no su contenido. Si un reducer devuelve un objeto nuevo con los mismos datos, se notifica igualmente. Si modifica el objeto anterior y devuelve la misma referencia, no se notifica; por eso debe tratarse el estado como inmutable.
+
+El store no conoce el DOM ni guarda datos en disco. La aplicación puede registrar una suscripción para renderizar y otra para persistir. Las funciones se ejecutan en el orden del Set; un error no capturado interrumpe esa notificación.
+
+## Ejemplo incluido
+
+El contador despacha `incrementar`, `decrementar` y `reiniciar`. Su reducer devuelve un número y una suscripción construye de nuevo `<App />`.
+
+El campo de nota no tiene `value` controlado. Permite observar que cambiar el contador conserva el nodo del input y su texto. Esta conservación depende de mantener una estructura compatible; no es una garantía de identidad al reordenar listas.
+
 ## Decisiones y evolución
 
 La primera versión utilizaba replaceChildren en cada render.
